@@ -4,8 +4,9 @@ exports.lineup = lineup;
 exports.createOnline = createOnline;
 exports.tickOnline = tickOnline;
 exports.action = action;
+const weakFoot_1 = require("./weakFoot");
 const playStyles_1 = require("./playStyles");
-const W = 1050, H = 1600, MID = W / 2, GOAL = 270, NET = 72, R = 17, BR = 7;
+const W = 1575, H = 2400, MID = W / 2, GOAL = 270, NET = 72, R = 17, BR = 7;
 const DIFFICULTIES = {
     easy: { label: "Easy", ovr: 85, reaction: 0.9, press: 0.82 },
     medium: { label: "Medium", ovr: 92, reaction: 0.65, press: 1 },
@@ -60,7 +61,7 @@ function makePlayer(s, team, card, ovr, index) {
     const x = (team === "user" ? s.x : 1 - s.x) * W, y = (team === "user" ? s.y : 1 - s.y) * H;
     const diving = stat(card, "diving", rating), handling = stat(card, "handling", rating), kicking = stat(card, "kicking", rating), reflexes = stat(card, "reflexes", rating), positioning = stat(card, "positioning", rating), keeperSpeed = stat(card, "speed", stat(card, "pace", rating));
     const keep = (diving + handling + reflexes + positioning) / 4;
-    return { playStyles: (0, playStyles_1.normalizePlayStyles)(card?.playStyles), id: `${team}-${s.key}`, slot: s.key, role: s.role, name: card?.name ?? (team === "ai" ? `AI ${s.role}` : `Reserve ${s.role}`), team, x, y, home: { x, y }, rating,
+    return { ...(0, weakFoot_1.footProfile)(card), playStyles: (0, playStyles_1.normalizePlayStyles)(card?.playStyles), id: `${team}-${s.key}`, slot: s.key, role: s.role, name: card?.name ?? (team === "ai" ? `AI ${s.role}` : `Reserve ${s.role}`), team, x, y, home: { x, y }, rating,
         pace: stat(card, "pace", rating), shooting: stat(card, "shooting", rating), passing: stat(card, "passing", rating), dribbling: stat(card, "dribbling", rating), defending: stat(card, "defending", rating), physical: stat(card, "physical", rating), keeping: keep, diving, handling, kicking, reflexes, keeperSpeed, positioning, squadRating: card ? adjustedRating(card, s.role) : team === "ai" ? rating : 0,
         facing: team === "user" ? -Math.PI / 2 : Math.PI / 2, stride: 0, moving: false, skin: ["#efbc91", "#a96c45", "#d79868", "#79503a", "#f5d0ac"][seed % 5], hair: ["#33291f", "#201b19", "#604127", "#b58a41"][Math.floor(seed / 7) % 4], number: index + 1, hairStyle: Math.floor(seed / 13) % 3, action: null, actionTime: 0 };
 }
@@ -133,6 +134,7 @@ function startChance(g, team) {
     const lane = Math.random() < .5 ? -1 : 1, variant = g.chanceCount[team] % 3;
     for (const p of g.players) {
         p.moving = false;
+        p.lastKickFoot = undefined;
         p.stride = 0;
         p.action = null;
         p.actionTime = 0;
@@ -179,6 +181,7 @@ function startChance(g, team) {
                 x = MID + (x - MID) * .82;
         }
         if (p.role !== "GK") {
+            y *= 1.30;
             x += rand(-23, 23);
             y += rand(-22, 22);
         }
@@ -188,15 +191,18 @@ function startChance(g, team) {
     const attackers = teamOf(g, team);
     const chosen = (variant === 0 ? attackers.find(p => p.role === "ST") : variant === 1 ? attackers.find(p => p.slot === (lane < 0 ? "cm1" : "cm3")) : attackers.find(p => p.role === (lane < 0 ? "LW" : "RW"))) ?? attackers.find(p => isForward(p)) ?? attackers[5];
     if (chosen) {
-        const localX = variant === 0 ? MID + lane * 95 : variant === 1 ? MID + lane * 140 : lane < 0 ? 125 : W - 125;
+        const localX = variant === 0 ? MID + lane * 145 : variant === 1 ? MID + lane * 210 : lane < 0 ? 125 : W - 125;
         chosen.x = team === "user" ? localX : W - localX;
-        chosen.y = team === "user" ? (variant === 0 ? 390 : variant === 1 ? 630 : 480) : H - (variant === 0 ? 390 : variant === 1 ? 630 : 480);
+        chosen.y = team === "user" ? (variant === 0 ? 480 : variant === 1 ? 790 : 610) : H - (variant === 0 ? 480 : variant === 1 ? 790 : 610);
         attach(g, chosen);
     }
-    g.camera = { x: MID, y: team === "user" ? 410 : H - 410 };
+    g.camera = { x: MID, y: team === "user" ? 550 : H - 550 };
     g.message = team === "user" ? "Your chance!" : "Defend your goal!";
 }
-function kick(g, p, dir, speed, curve, kind, target = null) {
+function kick(g, p, dir, speed, curve, kind, target = null, foot = (0, weakFoot_1.kickFoot)(p, dir)) {
+    const penalty = (0, weakFoot_1.footPenalty)(p, foot);
+    p.lastKickFoot = foot;
+    speed *= kind === "pass" ? penalty.passPower : penalty.shotPower;
     speed *= kind === "pass" ? 1 + .18 * (0, playStyles_1.style)(p, "pingedPass") : 1 + .15 * (0, playStyles_1.style)(p, "powerShot");
     p.moving = false;
     g.owner = null;
@@ -213,17 +219,17 @@ function kick(g, p, dir, speed, curve, kind, target = null) {
 }
 function pass(g, p, t) {
     let d = unit(t.x - p.x, t.y - p.y);
-    const len = dist(p, t);
-    const chance = passChance(p.role === "GK" ? (p.passing + p.kicking) / 2 : p.passing, .56, Math.max(0, len - 340) * .00023);
-    const success = Math.random() < 1 - (1 - chance) * (1 - .25 * (0, playStyles_1.style)(p, "incisivePass"));
+    const len = dist(p, t), foot = (0, weakFoot_1.kickFoot)(p, d), penalty = (0, weakFoot_1.footPenalty)(p, foot);
+    const chance = passChance(p.role === "GK" ? (p.passing + p.kicking) / 2 : p.passing, .56, Math.max(0, len - 440) * .00018);
+    const success = Math.random() < clamp(1 - (1 - chance) * (1 - .25 * (0, playStyles_1.style)(p, "incisivePass")) - penalty.passError, .1, .999);
     if (!success)
         d = rotate(d, rand(.12, .30) * (Math.random() < .5 ? -1 : 1));
-    kick(g, p, d, clamp(len * 1.55 + 180, 420, 1250), 0, "pass", success ? t.id : null);
+    kick(g, p, d, clamp(len * 1.55 + 180, 420, 1750), 0, "pass", success ? t.id : null, foot);
     if (!success)
         g.message = "Misplaced pass";
 }
 function laneRisk(g, p, to) { return teamOf(g, opposite(p.team)).reduce((n, q) => n + (segDist(q, p, to) < 50 ? 110 : segDist(q, p, to) < 100 ? 36 : 0), 0); }
-function space(g, t, p) { return Math.min(430, ...teamOf(g, opposite(t)).map(q => dist(q, p))); }
+function space(g, t, p) { return Math.min(560, ...teamOf(g, opposite(t)).map(q => dist(q, p))); }
 function tackleChance(def, att) { return clamp(.5 + (def.defending - att.dribbling) * .025 + .08 * (0, playStyles_1.style)(def, "anticipate") - .06 * (0, playStyles_1.style)(att, "pressProven"), .10, .90); }
 // Shoulder contact is a separate physical duel; sliding tackles stay DEF vs DRI.
 function physicalChance(def, att) { return clamp(.5 + (def.physical - att.physical) * .025 + .10 * ((0, playStyles_1.style)(def, "bruiser") - (0, playStyles_1.style)(att, "bruiser")) - .06 * (0, playStyles_1.style)(att, "pressProven"), .10, .90); }
@@ -294,7 +300,7 @@ function offBall(g, dt) {
         }
         if (q.id === press?.id) {
             const d = dist(q, g.ball);
-            if (d < 330)
+            if (d < 430)
                 move(q, inside(g.ball), (55 + q.pace * .94), dt);
             continue;
         }
@@ -303,19 +309,19 @@ function offBall(g, dt) {
         if (q.team === t) {
             const depth = t === "user" ? g.ball.y : H - g.ball.y;
             if (isForward(q))
-                ty = t === "user" ? clamp(depth - 115, 105, 490) : H - clamp(depth - 115, 105, 490);
+                ty = t === "user" ? clamp(depth - 150, 135, 640) : H - clamp(depth - 150, 135, 640);
             else if (isMid(q))
-                ty = t === "user" ? clamp(depth + 200, 390, 875) : H - clamp(depth + 200, 390, 875);
+                ty = t === "user" ? clamp(depth + 260, 500, 1140) : H - clamp(depth + 260, 500, 1140);
             else if (q.role === "LB" || q.role === "RB")
-                ty = t === "user" ? clamp(depth + 270, 450, 1050) : H - clamp(depth + 270, 450, 1050);
+                ty = t === "user" ? clamp(depth + 350, 585, 1365) : H - clamp(depth + 350, 585, 1365);
             else
-                ty = t === "user" ? 1050 : H - 1050;
+                ty = t === "user" ? 1450 : H - 1450;
             if (q.role === "CDM" || q.slot === "cm2")
                 ty -= sign * 85;
         }
         else {
             const depth = t === "user" ? g.ball.y : H - g.ball.y;
-            const rel = isBack(q) ? clamp(depth * .36 + 95, 110, 330) : isMid(q) ? clamp(depth + 85, 290, 760) : clamp(depth + 410, 620, 1150);
+            const rel = isBack(q) ? clamp(depth * .36 + 125, 140, 430) : isMid(q) ? clamp(depth + 110, 380, 990) : clamp(depth + 535, 805, 1495);
             ty = t === "user" ? rel : H - rel;
             tx = MID + (q.home.x - MID) * .78 + (g.ball.x - MID) * .18;
         }
@@ -441,7 +447,7 @@ function lineup(raw, team) {
         for (const key of ["pace", "shooting", "passing", "dribbling", "defending", "physical", "diving", "handling", "kicking", "reflexes", "positioning"])
             stats[key] = num(r[key], rating);
         stats.speed = num(r.keeperSpeed, rating);
-        const p = makePlayer(s, team, { name: String(r.name ?? s.role).slice(0, 48), rating, position: s.role, stats, playStyles: (0, playStyles_1.normalizePlayStyles)(r.playStyles) }, rating, i);
+        const p = makePlayer(s, team, { name: String(r.name ?? s.role).slice(0, 48), rating, position: s.role, stats, ...(0, weakFoot_1.footProfile)(r), playStyles: (0, playStyles_1.normalizePlayStyles)(r.playStyles) }, rating, i);
         p.squadRating = r.squadRating === 0 ? 0 : num(r.squadRating, rating);
         return p;
     });
@@ -645,18 +651,19 @@ function performAction(g, team, raw) {
             return false;
         let d = unit(v.x, v.y), curve = clamp(a.curve, -1.35, 1.35);
         const power = clamp(a.power, .12, 1), goalY = team === "user" ? 0 : H, goalX = d.y * forward(team) > .04 ? p.x + d.x * (goalY - p.y) / d.y : Infinity;
-        const shot = d.y * forward(team) > .15 && Math.abs(p.y - goalY) < 720 && Math.abs(goalX - MID) < GOAL * .85 + Math.abs(curve) * 150;
+        const foot = (0, weakFoot_1.kickFoot)(p, d), penalty = (0, weakFoot_1.footPenalty)(p, foot);
+        const shot = d.y * forward(team) > .15 && Math.abs(p.y - goalY) < 900 && Math.abs(goalX - MID) < GOAL * .85 + Math.abs(curve) * 150;
         if (shot) {
-            d = rotate(d, rand(-1, 1) * shotError(p.shooting) * (1 - .30 * (0, playStyles_1.style)(p, "finesseShot")));
-            kick(g, p, d, 700 + power * (690 + p.shooting * 3), curve, "shot");
+            d = rotate(d, rand(-1, 1) * (shotError(p.shooting) * penalty.shotErrorMultiplier + penalty.shotExtraError) * (1 - .30 * (0, playStyles_1.style)(p, "finesseShot")));
+            kick(g, p, d, 700 + power * (690 + p.shooting * 3), curve, "shot", null, foot);
         }
         else {
-            const success = Math.random() < 1 - (1 - passChance(p.role === "GK" ? (p.passing + p.kicking) / 2 : p.passing, .42)) * (1 - .25 * (0, playStyles_1.style)(p, "incisivePass"));
+            const success = Math.random() < clamp(1 - (1 - passChance(p.role === "GK" ? (p.passing + p.kicking) / 2 : p.passing, .42)) * (1 - .25 * (0, playStyles_1.style)(p, "incisivePass")) - penalty.passError, .1, .999);
             if (!success)
                 curve = 0;
             const end = point(a.target) ?? { x: p.x + d.x * 300, y: p.y + d.y * 300 };
             const receiver = teamOf(g, team).filter(q => q.id !== p.id && dist(q, end) < 175 && ((q.x - p.x) * d.x + (q.y - p.y) * d.y) > 40).sort((q, r) => dist(q, end) - dist(r, end))[0];
-            kick(g, p, d, 330 + power * (870 + (p.role === "GK" ? (p.kicking - 80) * 2 : 0)), curve, "pass", success ? receiver?.id ?? null : null);
+            kick(g, p, d, 330 + power * (1200 + (p.role === "GK" ? (p.kicking - 80) * 2 : 0)), curve, "pass", success ? receiver?.id ?? null : null, foot);
             if (!success)
                 g.message = "Poor pass — no curve";
         }

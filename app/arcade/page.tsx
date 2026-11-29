@@ -1,4 +1,5 @@
 "use client"
+import { footProfile, kickFoot, footPenalty, type Foot, type FootProfile } from "@/lib/weakFoot"
 
 import { normalizePlayStyles, style, styleName, type PlayStyleEntry } from "@/lib/playStyles"
 import Link from "next/link"
@@ -13,13 +14,13 @@ type Point = { x: number; y: number }
 type Card = ReturnType<typeof getInventory>[number]
 type Slot = { key: string; role: Role; x: number; y: number }
 type Animation = "kick" | "slide" | "dive" | "celebrate"
-type Player = Point & { playStyles: PlayStyleEntry[]; id: string; name: string; team: Team; role: Role; slot: string; home: Point; rating: number; pace: number; shooting: number; passing: number; dribbling: number; defending: number; physical: number; keeping: number; diving: number; handling: number; kicking: number; reflexes: number; keeperSpeed: number; positioning: number; squadRating: number; facing: number; stride: number; moving: boolean; skin: string; hair: string; number: number; hairStyle: number; action: Animation | null; actionTime: number }
+type Player = Point & FootProfile & { lastKickFoot?: Foot; playStyles: PlayStyleEntry[]; id: string; name: string; team: Team; role: Role; slot: string; home: Point; rating: number; pace: number; shooting: number; passing: number; dribbling: number; defending: number; physical: number; keeping: number; diving: number; handling: number; kicking: number; reflexes: number; keeperSpeed: number; positioning: number; squadRating: number; facing: number; stride: number; moving: boolean; skin: string; hair: string; number: number; hairStyle: number; action: Animation | null; actionTime: number }
 type Flight = { vx: number; vy: number; curve: number; age: number; kicker: string; target: string | null; kind: "pass" | "shot"; checked: Set<string> }
 type Gesture = { start: Point; end: Point; first: Point | null; pointer: number; actor: string | null; mode: "attack" | "defend" }
 type Scene = "simulation" | "attack" | "defense" | "result" | "fulltime"
 type EventItem = { minute: number; text: string; team?: Team }
 type Match = { players: Player[]; ball: Point; owner: string | null; flight: Flight | null; carry: Point | null; tackle: { id: string; target: Point } | null; scene: Scene; score: Record<Team, number>; minute: number; schedule: { minute: number; team: Team }[]; next: number; phaseTime: number; activeTime: number; actionCount: number; decisions: number; aiWait: number; aiLast: string | null; aiVisits: Record<string, number>; cooldown: number; message: string; events: EventItem[]; camera: Point; aim: Gesture | null; paused: boolean; difficulty: Difficulty; attackRating: number; defenseRating: number; chanceCount: Record<Team, number>; possessionAge: number; lastTouch: Team; halftime: boolean }
-const W = 1050, H = 1600, MID = W / 2, GOAL = 270, NET = 72, R = 17, BR = 7
+const W = 1575, H = 2400, MID = W / 2, GOAL = 270, NET = 72, R = 17, BR = 7
 const DIFFICULTIES = {
   easy: { label: "Easy", ovr: 85, reaction: 0.9, press: 0.82 },
   medium: { label: "Medium", ovr: 92, reaction: 0.65, press: 1 },
@@ -73,7 +74,7 @@ function makePlayer(s: Slot, team: Team, card: Card | undefined, ovr: number, in
   const x = s.x*W, y = (team === "user" ? s.y : 1-s.y)*H
   const diving=stat(card,"diving",rating),handling=stat(card,"handling",rating),kicking=stat(card,"kicking",rating),reflexes=stat(card,"reflexes",rating),positioning=stat(card,"positioning",rating),keeperSpeed=stat(card,"speed",stat(card,"pace",rating))
   const keep=(diving+handling+reflexes+positioning)/4
-  return {playStyles:normalizePlayStyles((card as {playStyles?:unknown}|undefined)?.playStyles),id:`${team}-${s.key}`,slot:s.key,role:s.role,name:card?.name ?? (team === "ai" ? `AI ${s.role}` : `Reserve ${s.role}`),team,x,y,home:{x,y},rating,
+  return {...footProfile(card),playStyles:normalizePlayStyles((card as {playStyles?:unknown}|undefined)?.playStyles),id:`${team}-${s.key}`,slot:s.key,role:s.role,name:card?.name ?? (team === "ai" ? `AI ${s.role}` : `Reserve ${s.role}`),team,x,y,home:{x,y},rating,
     pace:stat(card,"pace",rating),shooting:stat(card,"shooting",rating),passing:stat(card,"passing",rating),dribbling:stat(card,"dribbling",rating),defending:stat(card,"defending",rating),physical:stat(card,"physical",rating),keeping:keep,diving,handling,kicking,reflexes,keeperSpeed,positioning,squadRating:card?adjustedRating(card,s.role):team==="ai"?rating:0,
     facing:team === "user" ? -Math.PI/2 : Math.PI/2,stride:0,moving:false,skin:["#efbc91","#a96c45","#d79868","#79503a","#f5d0ac"][seed%5],hair:["#33291f","#201b19","#604127","#b58a41"][Math.floor(seed/7)%4],number:index+1,hairStyle:Math.floor(seed/13)%3,action:null,actionTime:0}
 }
@@ -128,7 +129,7 @@ function startChance(g:Match,team:Team){
   g.scene=team==="user"?"attack":"defense";g.phaseTime=0;g.activeTime=0;g.actionCount=0;g.decisions=0;g.aiLast=null;g.aiVisits={};g.aiWait=.8;g.cooldown=0;g.carry=null;g.tackle=null;g.aim=null;g.flight=null;g.chanceCount[team]++
   const lane=Math.random()<.5?-1:1, variant=g.chanceCount[team]%3
   for(const p of g.players){
-    p.moving=false;p.stride=0;p.action=null;p.actionTime=0;p.facing=forward(p.team)*Math.PI/2
+    p.moving=false;p.lastKickFoot=undefined;p.stride=0;p.action=null;p.actionTime=0;p.facing=forward(p.team)*Math.PI/2
     // Coordinates relative to the attacking team's target goal (top of this local layout).
     let x=p.home.x,y=0
     if(p.team===team){
@@ -148,39 +149,41 @@ function startChance(g:Match,team:Team){
       else y=850
       if(p.role!=="GK")x= MID+(x-MID)*.82
     }
-    if(p.role!=="GK"){x+=rand(-23,23);y+=rand(-22,22)}
+    if(p.role!=="GK"){y*=1.30;x+=rand(-23,23);y+=rand(-22,22)}
     p.x=clamp(x,40,W-40);p.y=clamp(team==="user"?y:H-y,35,H-35)
   }
   const attackers=teamOf(g,team)
   const chosen=(variant===0?attackers.find(p=>p.role==="ST"):variant===1?attackers.find(p=>p.slot===(lane<0?"cm1":"cm3")):attackers.find(p=>p.role===(lane<0?"LW":"RW"))) ?? attackers.find(p=>isForward(p)) ?? attackers[5]
-  if(chosen){chosen.x=variant===0?MID+lane*95:variant===1?MID+lane*140:lane<0?125:W-125;chosen.y=team==="user"?(variant===0?390:variant===1?630:480):H-(variant===0?390:variant===1?630:480);attach(g,chosen)}
-  g.camera={x:MID,y:team==="user"?410:H-410};g.message=team==="user"?"Your chance!":"Defend your goal!"
+  if(chosen){chosen.x=variant===0?MID+lane*145:variant===1?MID+lane*210:lane<0?125:W-125;chosen.y=team==="user"?(variant===0?480:variant===1?790:610):H-(variant===0?480:variant===1?790:610);attach(g,chosen)}
+  g.camera={x:MID,y:team==="user"?550:H-550};g.message=team==="user"?"Your chance!":"Defend your goal!"
 }
-function kick(g:Match,p:Player,dir:Point,speed:number,curve:number,kind:Flight["kind"],target:string|null=null){
+function kick(g:Match,p:Player,dir:Point,speed:number,curve:number,kind:Flight["kind"],target:string|null=null,foot:Foot=kickFoot(p,dir)){
+  const penalty=footPenalty(p,foot);p.lastKickFoot=foot;speed*=kind==="pass"?penalty.passPower:penalty.shotPower;
   speed*=kind==="pass"?1+.18*style(p,"pingedPass"):1+.15*style(p,"powerShot");p.moving=false;g.owner=null;g.carry=null;g.aim=null;g.lastTouch=p.team;g.actionCount++;g.possessionAge=0
   g.ball={x:p.x+dir.x*25,y:p.y+dir.y*25};p.facing=Math.atan2(dir.y,dir.x);animate(p,"kick",.32)
   g.flight={vx:dir.x*speed,vy:dir.y*speed,curve,age:0,kicker:p.id,target,kind,checked:new Set()};g.message=""
 }
 function pass(g:Match,p:Player,t:Player){
-  let d=unit(t.x-p.x,t.y-p.y);const len=dist(p,t)
-  const chance=passChance(p.role==="GK"?(p.passing+p.kicking)/2:p.passing,.56,Math.max(0,len-340)*.00023)
-  const success=Math.random()<1-(1-chance)*(1-.25*style(p,"incisivePass"))
+  let d=unit(t.x-p.x,t.y-p.y);const len=dist(p,t),foot=kickFoot(p,d),penalty=footPenalty(p,foot)
+  const chance=passChance(p.role==="GK"?(p.passing+p.kicking)/2:p.passing,.56,Math.max(0,len-440)*.00018)
+  const success=Math.random()<clamp(1-(1-chance)*(1-.25*style(p,"incisivePass"))-penalty.passError,.1,.999)
   if(!success)d=rotate(d,rand(.12,.30)*(Math.random()<.5?-1:1))
-  kick(g,p,d,clamp(len*1.55+180,420,1250),0,"pass",success?t.id:null)
+  kick(g,p,d,clamp(len*1.55+180,420,1750),0,"pass",success?t.id:null,foot)
   if(!success)g.message="Misplaced pass"
 }
 function laneRisk(g:Match,p:Player,to:Point){return teamOf(g,opposite(p.team)).reduce((n,q)=>n+(segDist(q,p,to)<50?110:segDist(q,p,to)<100?36:0),0)}
-function space(g:Match,t:Team,p:Point){return Math.min(430,...teamOf(g,opposite(t)).map(q=>dist(q,p)))}
+function space(g:Match,t:Team,p:Point){return Math.min(560,...teamOf(g,opposite(t)).map(q=>dist(q,p)))}
 function aiDecision(g:Match,p:Player){
   const goalY=H, gap=goalY-p.y, cfg=DIFFICULTIES[g.difficulty]
   const keeper=teamOf(g,"user").find(q=>q.role==="GK")
-  if(gap<470&&Math.abs(p.x-MID)<350&&(g.decisions>2||laneRisk(g,p,{x:MID,y:H})<140||gap<210)){
+  if(gap<590&&Math.abs(p.x-MID)<440&&(g.decisions>2||laneRisk(g,p,{x:MID,y:H})<140||gap<210)){
     const side=(keeper?.x??MID)>MID?-1:1
     const aim={x:MID+side*(GOAL*.34)+rand(-25,25),y:H+30}
-    const dir=rotate(unit(aim.x-p.x,aim.y-p.y),rand(-1,1)*shotError(p.shooting)*(1-.30*style(p,"finesseShot"))*.75)
-    kick(g,p,dir,1120+p.shooting*3,0,"shot");return
+    const intended=unit(aim.x-p.x,aim.y-p.y),foot=kickFoot(p,intended),penalty=footPenalty(p,foot)
+    const dir=rotate(intended,rand(-1,1)*(shotError(p.shooting)*penalty.shotErrorMultiplier+penalty.shotExtraError)*(1-.30*style(p,"finesseShot"))*.75)
+    kick(g,p,dir,1120+p.shooting*3,0,"shot",null,foot);return
   }
-  const choices=teamOf(g,"ai").filter(q=>q.id!==p.id&&q.role!=="GK"&&dist(p,q)<790&&q.y>p.y+50)
+  const choices=teamOf(g,"ai").filter(q=>q.id!==p.id&&q.role!=="GK"&&dist(p,q)<1050&&q.y>p.y+50)
     .map(q=>({q,value:(q.y-p.y)*.8+space(g,"ai",q)*.46-laneRisk(g,p,q)*(g.difficulty==="hard"?1.8:1.2)-(g.aiVisits[q.id]??0)*150+(q.id===g.aiLast?-650:0)+(isForward(q)?70:0)})).sort((a,b)=>b.value-a.value)
   const best=choices[0]
   if(best&&best.value>70&&g.decisions<9){g.aiLast=p.id;g.aiVisits[best.q.id]=(g.aiVisits[best.q.id]??0)+1;g.decisions++;pass(g,p,best.q);return}
@@ -242,14 +245,14 @@ function offBall(g:Match,dt:number){
     let tx=q.home.x,ty=q.home.y
     if(q.team===t){
       const depth=t==="user"?g.ball.y:H-g.ball.y
-      if(isForward(q))ty=t==="user"?clamp(depth-115,105,490):H-clamp(depth-115,105,490)
-      else if(isMid(q))ty=t==="user"?clamp(depth+200,390,875):H-clamp(depth+200,390,875)
-      else if(q.role==="LB"||q.role==="RB")ty=t==="user"?clamp(depth+270,450,1050):H-clamp(depth+270,450,1050)
-      else ty=t==="user"?1050:H-1050
+      if(isForward(q))ty=t==="user"?clamp(depth-150,135,640):H-clamp(depth-150,135,640)
+      else if(isMid(q))ty=t==="user"?clamp(depth+260,500,1140):H-clamp(depth+260,500,1140)
+      else if(q.role==="LB"||q.role==="RB")ty=t==="user"?clamp(depth+350,585,1365):H-clamp(depth+350,585,1365)
+      else ty=t==="user"?1450:H-1450
       if(q.role==="CDM"||q.slot==="cm2")ty-=sign*85
     }else{
       const depth=t==="user"?g.ball.y:H-g.ball.y
-      const rel=isBack(q)?clamp(depth*.36+95,110,330):isMid(q)?clamp(depth+85,290,760):clamp(depth+410,620,1150)
+      const rel=isBack(q)?clamp(depth*.36+125,140,430):isMid(q)?clamp(depth+110,380,990):clamp(depth+535,805,1495)
       ty=t==="user"?rel:H-rel;tx=MID+(q.home.x-MID)*.78+(g.ball.x-MID)*.18
     }
     if(isWide(q)&&q.team===t)tx=q.home.x
@@ -317,7 +320,7 @@ function tick(g:Match,dt:number){
   const p=ownerOf(g)
   if(g.scene==="attack"&&p?.team==="user"&&!g.carry&&!g.flight){for(const q of g.players)q.moving=false;return}
   g.activeTime+=dt;g.cooldown=Math.max(0,g.cooldown-dt)
-  if(g.activeTime>27||g.actionCount>16){endChance(g,g.scene==="defense"?"Attack survived":"Chance over");return}
+  if(g.activeTime>36||g.actionCount>16){endChance(g,g.scene==="defense"?"Attack survived":"Chance over");return}
   if(p){
     g.possessionAge+=dt
     if(g.carry){
@@ -352,7 +355,7 @@ function tick(g:Match,dt:number){
 // Rendering: original chunky pixel footballers, striped pitch, net and camera.
 type View = { scale:number; x:number; y:number; width:number; height:number }
 function viewFor(g:Match,w:number,h:number):View{
-  const scale=Math.min(w/(W+100),h/780)
+  const scale=Math.min(w/(W+100),h/1050)
   const half=h/(2*scale),margin=NET+35
   const targetY=half*2>=H+2*margin?H/2:clamp(g.camera.y,half-margin,H+margin-half)
   return {scale,x:w/2-MID*scale,y:h/2-targetY*scale,width:w,height:h}
@@ -473,7 +476,7 @@ function drawPlayer(ctx:CanvasRenderingContext2D,p:Player,owner:boolean,selected
   if(owner){ctx.fillStyle=p.team==="user"?"#fff6a0":"#ffbe82";ctx.beginPath();ctx.moveTo(0,-35);ctx.lineTo(-6,-43);ctx.lineTo(6,-43);ctx.closePath();ctx.fill()}
   ctx.restore()
 }
-function aimVector(a:Gesture){const dx=a.end.x-a.start.x,dy=a.end.y-a.start.y;const d=unit(dx,dy);const initial=a.first?unit(a.first.x-a.start.x,a.first.y-a.start.y):d;const curve=clamp((initial.x*d.y-initial.y*d.x)*2.2,-1.35,1.35);return {d,power:clamp(Math.hypot(dx,dy)/300,.12,1),curve}}
+function aimVector(a:Gesture){const dx=a.end.x-a.start.x,dy=a.end.y-a.start.y;const d=unit(dx,dy);const initial=a.first?unit(a.first.x-a.start.x,a.first.y-a.start.y):d;const curve=clamp((initial.x*d.y-initial.y*d.x)*2.2,-1.35,1.35);return {d,power:clamp(Math.hypot(dx,dy)/410,.12,1),curve}}
 function paint(g:Match,ctx:CanvasRenderingContext2D,w:number,h:number,v:View,curveMode:boolean,pullMode:boolean){
   ctx.clearRect(0,0,w,h);ctx.fillStyle="#355524";ctx.fillRect(0,0,w,h)
   ctx.save();ctx.translate(v.x,v.y);ctx.scale(v.scale,v.scale);drawPitch(ctx)
@@ -491,10 +494,10 @@ function paint(g:Match,ctx:CanvasRenderingContext2D,w:number,h:number,v:View,cur
   if(w>680){const rw=77,rh=112,rx=14,ry=h-rh-14;ctx.fillStyle="rgba(14,33,23,.75)";ctx.fillRect(rx,ry,rw,rh);ctx.strokeStyle="#a8c8a0";ctx.lineWidth=1;ctx.strokeRect(rx+4,ry+4,rw-8,rh-8);ctx.beginPath();ctx.moveTo(rx+4,ry+rh/2);ctx.lineTo(rx+rw-4,ry+rh/2);ctx.stroke();for(const p of g.players){ctx.fillStyle=p.team==="user"?"#7da8ff":"#ffad67";ctx.fillRect(rx+4+p.x/W*(rw-8)-2,ry+4+p.y/H*(rh-8)-2,4,4)}ctx.fillStyle="#fff";ctx.fillRect(rx+4+g.ball.x/W*(rw-8)-1.5,ry+4+g.ball.y/H*(rh-8)-1.5,3,3)}
 }
 
-type StatPanelData = {playStyles:PlayStyleEntry[];name:string;role:Role;rating:number;stats:{label:string;value:number}[]}
+type StatPanelData = FootProfile & {lastKickFoot?:Foot;playStyles:PlayStyleEntry[];name:string;role:Role;rating:number;stats:{label:string;value:number}[]}
 function panelData(p:Player):StatPanelData{
   const stats=p.role==="GK"?[["DIV",p.diving],["HAN",p.handling],["KIC",p.kicking],["REF",p.reflexes],["SPD",p.keeperSpeed],["POS",p.positioning]]:[["PAC",p.pace],["SHO",p.shooting],["PAS",p.passing],["DRI",p.dribbling],["DEF",p.defending],["PHY",p.physical]]
-  return {playStyles:p.playStyles??[],name:p.name,role:p.role,rating:p.rating,stats:stats.map(([label,value])=>({label:String(label),value:Number(value)}))}
+  return {...footProfile(p),lastKickFoot:p.lastKickFoot,playStyles:p.playStyles??[],name:p.name,role:p.role,rating:p.rating,stats:stats.map(([label,value])=>({label:String(label),value:Number(value)}))}
 }
 function controlledPlayer(g:Match){
   if(g.scene==="defense")return g.players.find(p=>p.team==="user"&&p.id===(g.tackle?.id??g.aim?.actor))??nearest(g,"user",g.ball)
@@ -505,7 +508,7 @@ function PlayerStats({player,defending}:{player:StatPanelData|null;defending:boo
   return <aside className="shrink-0 border-t border-white/10 bg-[#122334] px-3 py-2 lg:w-56 lg:border-l lg:border-t-0 lg:p-4">
     <div className="mb-2 flex items-center justify-between gap-2 lg:mb-4"><p className="text-[10px] font-black uppercase tracking-widest text-cyan-300">{defending?"Selected defender":"Controlled player"}</p></div>
     {player?<><div className="flex items-center gap-3"><div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-lg bg-blue-700 font-black leading-none lg:h-14 lg:w-14"><span className="text-lg lg:text-2xl">{player.rating}</span><span className="mt-1 text-[10px]">{player.role}</span></div><p className="min-w-0 break-words text-sm font-black lg:text-lg">{player.name}</p></div>
-    <div className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1 lg:mt-5 lg:grid-cols-1 lg:gap-3">{player.stats.map(stat=><div key={stat.label} className="min-w-0"><div className="flex justify-between gap-1 text-xs font-bold"><span className="text-slate-300">{stat.label}</span><span className="tabular-nums">{stat.value}</span></div><div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full ${stat.value>=100?"bg-cyan-300":stat.value>=90?"bg-emerald-400":stat.value>=70?"bg-yellow-400":"bg-orange-400"}`} style={{width:`${clamp(stat.value/Math.max(110,...player.stats.map(s=>s.value))*100,0,100)}%`}}/></div></div>)}</div>{player.playStyles.length>0&&<div className="mt-3 flex flex-wrap gap-1">{player.playStyles.map(s=><span key={s} className="rounded bg-amber-400/20 px-2 py-1 text-xs text-amber-200">{styleName(s)}</span>)}</div>}<p className="mt-4 hidden text-xs leading-relaxed text-slate-400 lg:block">{player.role==="GK"?"Keeper attributes affect saves, movement and distribution.":"PHY helps shield the ball. Tackles compare DEF against DRI."}</p></>:<p className="text-xs text-slate-400">Player stats appear during the next chance.</p>}
+    <div className="mt-2 text-xs text-slate-300"><span className="font-bold text-cyan-200">{player.preferredFoot.toUpperCase()} FOOT</span> · WF <span className="text-amber-300">{"★".repeat(player.weakFoot)}{"☆".repeat(5-player.weakFoot)}</span>{player.lastKickFoot&&<span className="block text-slate-400">Last kick: {player.lastKickFoot} foot</span>}</div><div className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1 lg:mt-5 lg:grid-cols-1 lg:gap-3">{player.stats.map(stat=><div key={stat.label} className="min-w-0"><div className="flex justify-between gap-1 text-xs font-bold"><span className="text-slate-300">{stat.label}</span><span className="tabular-nums">{stat.value}</span></div><div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full ${stat.value>=100?"bg-cyan-300":stat.value>=90?"bg-emerald-400":stat.value>=70?"bg-yellow-400":"bg-orange-400"}`} style={{width:`${clamp(stat.value/Math.max(110,...player.stats.map(s=>s.value))*100,0,100)}%`}}/></div></div>)}</div>{player.playStyles.length>0&&<div className="mt-3 flex flex-wrap gap-1">{player.playStyles.map(s=><span key={s} className="rounded bg-amber-400/20 px-2 py-1 text-xs text-amber-200">{styleName(s)}</span>)}</div>}<p className="mt-4 hidden text-xs leading-relaxed text-slate-400 lg:block">{player.role==="GK"?"Keeper attributes affect saves, movement and distribution.":"PHY helps shield the ball. Tackles compare DEF against DRI."}</p></>:<p className="text-xs text-slate-400">Player stats appear during the next chance.</p>}
   </aside>
 }
 type HUD = { player:StatPanelData|null; scene:Scene; minute:number; score:Record<Team,number>; message:string; events:EventItem[]; chances:Record<Team,number>; owner:string; paused:boolean; ready:boolean }
@@ -587,17 +590,17 @@ export default function ArcadePage(){
     }
     const vec=aimVector(a),dir=pullMode?{x:-vec.d.x,y:-vec.d.y}:vec.d
     const goalX=dir.y<-.04?p.x+dir.x*(0-p.y)/dir.y:Infinity
-    const shot=dir.y<-.15&&p.y<720&&Math.abs(goalX-MID)<GOAL*.85+Math.abs(vec.curve)*150
-    let d=dir,curve=curveMode?vec.curve:0
-    if(shot){d=rotate(d,rand(-1,1)*shotError(p.shooting)*(1-.30*style(p,"finesseShot")));kick(g,p,d,700+vec.power*(690+p.shooting*3),curve,"shot")}
+    const shot=dir.y<-.15&&p.y<900&&Math.abs(goalX-MID)<GOAL*.85+Math.abs(vec.curve)*150
+    let d=dir,curve=curveMode?vec.curve:0;const foot=kickFoot(p,d),penalty=footPenalty(p,foot)
+    if(shot){d=rotate(d,rand(-1,1)*(shotError(p.shooting)*penalty.shotErrorMultiplier+penalty.shotExtraError)*(1-.30*style(p,"finesseShot")));kick(g,p,d,700+vec.power*(690+p.shooting*3),curve,"shot",null,foot)}
     else{
-      const success=Math.random()<1-(1-passChance(p.role==="GK"?(p.passing+p.kicking)/2:p.passing,.42))*(1-.25*style(p,"incisivePass"))
+      const success=Math.random()<clamp(1-(1-passChance(p.role==="GK"?(p.passing+p.kicking)/2:p.passing,.42))*(1-.25*style(p,"incisivePass"))-penalty.passError,.1,.999)
       // On failure, keep the final aim straight, without curve or receiver assistance.
       if(!success)curve=0
-      const speed=330+vec.power*(870+(p.role==="GK"?(p.kicking-80)*2:0))
+      const speed=330+vec.power*(1200+(p.role==="GK"?(p.kicking-80)*2:0))
       const end={x:p.x+d.x*len,y:p.y+d.y*len}
       const receiver=teamOf(g,"user").filter(q=>q.id!==p.id&&dist(q,end)<175&&((q.x-p.x)*d.x+(q.y-p.y)*d.y)>40).sort((q,r)=>dist(q,end)-dist(r,end))[0]
-      kick(g,p,d,speed,curve,"pass",success?receiver?.id??null:null);if(!success)g.message="Poor pass — no curve"
+      kick(g,p,d,speed,curve,"pass",success?receiver?.id??null:null,foot);if(!success)g.message="Poor pass — no curve"
     }
   }
   if(!hud)return (

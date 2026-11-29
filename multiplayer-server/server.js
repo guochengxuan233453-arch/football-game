@@ -7,7 +7,7 @@ const {start,vote}=require('./rematch');
 const port = Number(process.env.PORT || 3001);
 const origins = (process.env.FRONTEND_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000').split(',').map(s=>s.trim());
 const server = http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({ok:true,rooms:rooms.size}));});
-const io = new Server(server,{cors:{origin:origins},allowRequest:(req,cb)=>cb(null,!req.headers.origin||origins.includes(req.headers.origin)),maxHttpBufferSize:100000});
+const io = new Server(server,{cors:{origin:origins},allowRequest:(req,cb)=>cb(null,!req.headers.origin||origins.includes(req.headers.origin)),maxHttpBufferSize:8000000});
 const rooms = new Map();
 const roomFor = socket => rooms.get(socket.data.code);
 const info = r => ({code:r.code, members:r.members.map(m=>({team:m.team,name:m.name,ovr:Math.round(m.players.reduce((n,p)=>n+p.squadRating,0)/11),ready:m.ready,rematch:!!m.rematch})), started:!!r.game,round:r.round||1});
