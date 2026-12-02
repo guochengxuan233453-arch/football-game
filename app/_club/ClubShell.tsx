@@ -5,6 +5,7 @@ import {useEffect,useState,type ReactNode,type CSSProperties} from 'react'
 import {getInventory,getUserData} from '@/lib/storage'
 import {hasPendingLink,linkedMeta} from '@/lib/linkedClub'
 import {clubRoutes} from './routes'
+import "./club.css"
 
 export default function ClubShell({children}:{children:ReactNode}){
  const path=usePathname()||'/',route=clubRoutes.find(r=>r.href===path)??clubRoutes.filter(r=>r.href!=='/'&&path.startsWith(r.href+'/')).sort((a,b)=>b.href.length-a.href.length)[0], [open,setOpen]=useState(false),[club,setClub]=useState({coins:0,cards:0,linked:false,pending:false}),[warning,setWarning]=useState('')

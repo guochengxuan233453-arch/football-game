@@ -10,3 +10,16 @@
 @media(max-width:1250px){.fc-shell[data-route='/squad'] .fc-page>main:not(.fixed) [class~='grid'][class*='xl:grid-cols-']{grid-template-columns:1fr}.fc-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){.fc-shell{grid-template-columns:1fr}.fc-sidebar{display:none;position:fixed;z-index:35;left:0;top:0;width:235px;box-shadow:12px 0 40px #0008}.fc-sidebar.fc-open{display:flex;top:69px;height:calc(100dvh - 69px)}.fc-toggle{display:block}.fc-topbar{min-height:69px;padding:12px 18px}.fc-home{padding:22px 18px}.fc-homehero{grid-template-columns:1fr}.fc-sidefeatures{grid-template-columns:1fr 1fr;grid-template-rows:1fr}.fc-feature-online{min-height:300px}.fc-page>main:not(.fixed){min-height:calc(100dvh - 69px)}}
 @media(max-width:540px){.fc-season,.fc-count{display:none}.fc-topbar strong{font-size:15px}.fc-topbar small{font-size:9px}.fc-wallet-icon{width:27px;height:27px}.fc-wallet strong{font-size:14px}.fc-tilegrid{grid-template-columns:repeat(2,minmax(0,1fr))}.fc-sidefeatures{grid-template-columns:1fr}.fc-feature{padding:17px}.fc-homeintro p{max-width:270px}.fc-sectiontitle p{display:none}.fc-overview>div{padding:12px}.fc-shell[data-route='/squad'] .fc-page>main:not(.fixed) [class~='min-h-[980px]']{min-height:660px}.fc-shell[data-route='/squad'] .fc-page>main:not(.fixed) [class~='min-h-[980px]'] img{width:66px;height:auto}.fc-shell[data-route='/squad'] .fc-page>main:not(.fixed) [class~='min-h-[980px]'] button[class~='h-[170px]']{height:90px;width:66px}.fc-shell[data-route='/squad'] .fc-page>main:not(.fixed) [class~='min-h-[980px]'] [class~='max-w-[120px]']{max-width:70px;font-size:10px}}
+
+/* Home also works if the root shell is temporarily absent. Explicit dimensions
+   prevent the decorative pitch from expanding to the entire viewport. */
+.fc-home{--fc-bg:#0b1018;--fc-panel:#151d28;--fc-line:#2b3644;--fc-muted:#a4b1c2;--fc-accent:#d8fa65;box-sizing:border-box;color:#f2f5f9;background:var(--fc-bg);font-family:Arial,Helvetica,sans-serif;min-height:calc(100dvh - 78px)}
+.fc-home *, .fc-home *::before,.fc-home *::after{box-sizing:border-box}
+.fc-home a{text-decoration:none}
+.fc-home h1,.fc-home h2,.fc-home h3{font-weight:850}
+.fc-home p{margin:0}
+.fc-home .fc-heroart{display:block;width:58%;height:100%;max-width:100%;max-height:100%;overflow:hidden}
+.fc-feature-online{isolation:isolate}
+.fc-featurecopy{z-index:2}
+.fc-home button:focus-visible,.fc-home a:focus-visible,.fc-navlink:focus-visible{outline:2px solid var(--fc-accent);outline-offset:3px}
+.fc-home button:disabled{opacity:.55;cursor:not-allowed}
